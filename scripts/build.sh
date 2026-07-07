@@ -188,12 +188,16 @@ log_info "venv relocatability fixed"
 # ---- Stage 4: Install pip + pygit2 ----
 stage_header 4 "Install pip + pygit2"
 "$VENV_PYTHON" -m ensurepip --upgrade 2>/dev/null || true
-"$VENV_PYTHON" -m pip install --upgrade pip pygit2
+"$VENV_PYTHON" -m pip install --no-cache-dir --upgrade pip pygit2
 log_info "pip + pygit2 installed"
 
 # ---- Stage 5: Install PyTorch cu130 triplet ----
 stage_header 5 "Install PyTorch cu130"
-"$VENV_PYTHON" -m pip install \
+# --no-cache-dir: prevents pip from populating ~/.cache/pip and hard-linking
+# wheel contents into the venv. On CI (cache and venv on the same filesystem)
+# such hard links make `du` under-count while 7z packs each link in full,
+# doubling the archive to ~3.9 GB. Copying keeps one physical copy per file.
+"$VENV_PYTHON" -m pip install --no-cache-dir \
     torch=="${TORCH_VERSION}" \
     torchvision=="${TORCHVISION_VERSION}" \
     torchaudio=="${TORCHAUDIO_VERSION}" \
@@ -212,8 +216,8 @@ cd "$COMFYUI_DIR"
 git checkout "$COMFYUI_REF"
 log_info "ComfyUI checked out: $COMFYUI_REF ($(git rev-parse --short HEAD))"
 
-# Install ComfyUI dependencies
-"$VENV_PYTHON" -m pip install -r "$COMFYUI_DIR/requirements.txt"
+# Install ComfyUI dependencies (--no-cache-dir: same hard-link avoidance as Stage 5)
+"$VENV_PYTHON" -m pip install --no-cache-dir -r "$COMFYUI_DIR/requirements.txt"
 log_info "ComfyUI dependencies installed"
 
 # ---- Stage 7: Lay down templates + copy update.py ----
@@ -320,6 +324,23 @@ if [ "$DO_PACK" = true ]; then
     log_info "Final __pycache__ cleanup before packing..."
     find "$PORTABLE_ROOT" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
     find "$PORTABLE_ROOT" -name "*.pyc" -type f -delete 2>/dev/null || true
+
+    # Safety net: break any hard links so each file has exactly one on-disk
+    # copy. If the installer hard-linked wheel contents (e.g. from pip/uv cache
+    # on the same filesystem), `du` under-counts while 7z packs every link in
+    # full — doubling the archive. Replacing multiply-linked files with a fresh
+    # copy makes the packed size match the logical tree size.
+    HARDLINKED=$(find "$PORTABLE_ROOT" -type f -links +1 2>/dev/null | wc -l)
+    if [ "$HARDLINKED" -gt 0 ]; then
+        log_warn "Found $HARDLINKED hard-linked files; breaking links before packing..."
+        find "$PORTABLE_ROOT" -type f -links +1 -exec sh -c \
+            'for f; do cp -a --reflink=never "$f" "$f.dehardlink" && mv -f "$f.dehardlink" "$f"; done' \
+            sh {} +
+        log_info "Hard links broken ($HARDLINKED files copied)"
+    else
+        log_info "No hard links found (nothing to break)"
+    fi
+
     bash "$SCRIPT_DIR/pack.sh" "$PORTABLE_ROOT" "$OUTPUT_NAME" "$OUTPUT_DIR"
 else
     stage_header 10 "Skipping pack (use --pack to enable)"
