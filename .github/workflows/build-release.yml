@@ -14,6 +14,11 @@ jobs:
     name: Build ComfyUI Linux Portable (NVIDIA)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Build output dir. RUNNER_TEMP is owned by the runner user (writable
+      # without sudo, unlike /mnt which is root-owned) and lives on a disk
+      # with ample space after the free-disk-space step.
+      BUILD_DIR: ${{ runner.temp }}/build
 
     steps:
       # ---- 0: Free disk space ----
@@ -32,7 +37,7 @@ jobs:
         run: |
           echo "=== Disk space after cleanup ==="
           df -h /
-          df -h /mnt || true
+          df -h "${{ runner.temp }}" || true
 
       # ---- 1: Checkout ----
       - name: Checkout repository
@@ -56,16 +61,16 @@ jobs:
       - name: Build portable (default trimmed)
         run: |
           echo "=== Build started at $(date) ==="
-          mkdir -p /mnt/build
-          bash scripts/build.sh --output /mnt/build --pack
+          mkdir -p "$BUILD_DIR"
+          bash scripts/build.sh --output "$BUILD_DIR" --pack
           echo "=== Build finished at $(date) ==="
 
       # ---- 5: Validate 7z size ----
       - name: Validate 7z under 2GB
         run: |
-          ARCHIVE=$(ls /mnt/build/ComfyUI_linux_portable_nvidia.7z 2>/dev/null || ls /mnt/build/*.7z 2>/dev/null)
+          ARCHIVE=$(ls "$BUILD_DIR"/ComfyUI_linux_portable_nvidia.7z 2>/dev/null || ls "$BUILD_DIR"/*.7z 2>/dev/null)
           if [ -z "$ARCHIVE" ]; then
-            echo "❌ No .7z archive found in /mnt/build/"
+            echo "❌ No .7z archive found in $BUILD_DIR/"
             exit 1
           fi
           SIZE=$(stat --format=%s "$ARCHIVE")
@@ -82,7 +87,7 @@ jobs:
       # ---- 6: Portable smoke test ----
       - name: Portable smoke test
         run: |
-          PORTABLE_DIR=/mnt/build/ComfyUI_linux_portable
+          PORTABLE_DIR="$BUILD_DIR/ComfyUI_linux_portable"
           echo "Testing portable at: $PORTABLE_DIR"
           ls -la "$PORTABLE_DIR/"
 
@@ -111,7 +116,7 @@ jobs:
 
           # 6c. Key .so files present
           echo "=== Key library check ==="
-          SITE_PKGS=\$("$PORTABLE_DIR/python_standalone/venv/bin/python" -c "import site; print(site.getsitepackages()[0])")
+          SITE_PKGS=$("$PORTABLE_DIR/python_standalone/venv/bin/python" -c "import site; print(site.getsitepackages()[0])")
           for so in "libtorch_cuda.so" "libcublas.so" "libcudnn.so"; do
             if find "$SITE_PKGS" -name "${so}*" -print -quit 2>/dev/null | grep -q .; then
               echo "  ✅ $so"
@@ -154,7 +159,7 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: /mnt/build/ComfyUI_linux_portable_nvidia.7z
+          files: ${{ env.BUILD_DIR }}/ComfyUI_linux_portable_nvidia.7z
           draft: false
           generate_release_notes: true
           tag_name: ${{ github.ref_name }}
@@ -165,5 +170,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ComfyUI_linux_portable_nvidia
-          path: /mnt/build/ComfyUI_linux_portable_nvidia.7z
+          path: ${{ env.BUILD_DIR }}/ComfyUI_linux_portable_nvidia.7z
           retention-days: 7
