@@ -1,0 +1,169 @@
+name: Build & Release ComfyUI Linux Portable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ComfyUI Linux Portable (NVIDIA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      # ---- 0: Free disk space ----
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Show available disk space
+        run: |
+          echo "=== Disk space after cleanup ==="
+          df -h /
+          df -h /mnt || true
+
+      # ---- 1: Checkout ----
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---- 2: Setup uv ----
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Show uv version
+        run: uv --version
+
+      # ---- 3: Install 7z ----
+      - name: Install p7zip-full
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+          7z --help | head -1
+
+      # ---- 4: Build ----
+      - name: Build portable (default trimmed)
+        run: |
+          echo "=== Build started at $(date) ==="
+          mkdir -p /mnt/build
+          bash scripts/build.sh --output /mnt/build --pack
+          echo "=== Build finished at $(date) ==="
+
+      # ---- 5: Validate 7z size ----
+      - name: Validate 7z under 2GB
+        run: |
+          ARCHIVE=$(ls /mnt/build/ComfyUI_linux_portable_nvidia.7z 2>/dev/null || ls /mnt/build/*.7z 2>/dev/null)
+          if [ -z "$ARCHIVE" ]; then
+            echo "❌ No .7z archive found in /mnt/build/"
+            exit 1
+          fi
+          SIZE=$(stat --format=%s "$ARCHIVE")
+          MAX=$(( 2 * 1024 * 1024 * 1024 ))  # 2147483648
+          SIZE_MB=$(( SIZE / 1048576 ))
+          echo "Archive: $ARCHIVE"
+          echo "Size:    $SIZE bytes ($SIZE_MB MB)"
+          if [ "$SIZE" -ge "$MAX" ]; then
+            echo "❌ Archive exceeds 2GB limit!"
+            exit 1
+          fi
+          echo "✅ Archive under 2GB (margin: $(( (MAX - SIZE) / 1048576 )) MB)"
+
+      # ---- 6: Portable smoke test ----
+      - name: Portable smoke test
+        run: |
+          PORTABLE_DIR=/mnt/build/ComfyUI_linux_portable
+          echo "Testing portable at: $PORTABLE_DIR"
+          ls -la "$PORTABLE_DIR/"
+
+          # 6a. sys.prefix check (portability)
+          echo "=== sys.prefix check ==="
+          "$PORTABLE_DIR/python_standalone/venv/bin/python" -c "
+          import sys
+          print(f'sys.prefix: {sys.prefix}')
+          expected = '$PORTABLE_DIR/python_standalone/venv'
+          if sys.prefix != expected:
+              print(f'WARNING: prefix mismatch (expected {expected})')
+          else:
+              print('OK: prefix matches')
+          "
+
+          # 6b. torch import + CUDA version
+          echo "=== torch import check ==="
+          "$PORTABLE_DIR/python_standalone/venv/bin/python" -c "
+          import torch
+          print(f'torch:      {torch.__version__}')
+          print(f'CUDA:       {torch.version.cuda}')
+          print(f'cuDNN:      {torch.backends.cudnn.version()}')
+          assert torch.version.cuda == '13.0', f'Expected CUDA 13.0, got {torch.version.cuda}'
+          print('OK: torch works, CUDA version correct')
+          "
+
+          # 6c. Key .so files present
+          echo "=== Key library check ==="
+          SITE_PKGS=\$("$PORTABLE_DIR/python_standalone/venv/bin/python" -c "import site; print(site.getsitepackages()[0])")
+          for so in "libtorch_cuda.so" "libcublas.so" "libcudnn.so"; do
+            if find "$SITE_PKGS" -name "${so}*" -print -quit 2>/dev/null | grep -q .; then
+              echo "  ✅ $so"
+            else
+              echo "  ❌ $so NOT FOUND"
+              exit 1
+            fi
+          done
+          echo "OK: all key libraries present"
+
+          # 6d. ComfyUI CPU launch smoke
+          echo "=== ComfyUI startup smoke test ==="
+          cd "$PORTABLE_DIR"
+          timeout 60 ./python_standalone/venv/bin/python -s ComfyUI/main.py --cpu --disable-auto-launch 2>&1 | \
+            while IFS= read -r line; do
+              echo "  [ComfyUI] $line"
+              if echo "$line" | grep -qE "(Starting server|To see the GUI)"; then
+                echo "✅ ComfyUI started successfully"
+                break
+              fi
+            done || echo "⚠️  ComfyUI startup test timed out (not fatal on CPU-only CI)"
+
+          # 6e. Move and re-test (portability)
+          echo "=== Portability test (move directory) ==="
+          MOVED_DIR=/tmp/ComfyUI_test_moved
+          rm -rf "$MOVED_DIR"
+          cp -r "$PORTABLE_DIR" "$MOVED_DIR"
+          "$MOVED_DIR/python_standalone/venv/bin/python" -c "
+          import sys
+          expected = '$MOVED_DIR/python_standalone/venv'
+          assert sys.prefix == expected, f'Portability FAIL: prefix={sys.prefix}, expected={expected}'
+          print(f'OK: prefix moved correctly to {sys.prefix}')
+          "
+          "$MOVED_DIR/python_standalone/venv/bin/python" -c "import torch; print(f'OK: torch {torch.__version__} works after move')"
+          rm -rf "$MOVED_DIR"
+          echo "✅ Portability test passed"
+
+      # ---- 7a: Release (tag trigger only) ----
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: /mnt/build/ComfyUI_linux_portable_nvidia.7z
+          draft: false
+          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+
+      # ---- 7b: Upload artifact (dispatch / manual trigger) ----
+      - name: Upload artifact (manual trigger)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ComfyUI_linux_portable_nvidia
+          path: /mnt/build/ComfyUI_linux_portable_nvidia.7z
+          retention-days: 7

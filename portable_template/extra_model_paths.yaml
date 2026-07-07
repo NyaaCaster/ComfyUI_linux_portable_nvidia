@@ -1,0 +1,21 @@
+# ComfyUI external model paths configuration (optional)
+# If you already have model files stored elsewhere, uncomment and edit
+# the paths below to share them with this portable installation.
+#
+# Example: share models from another ComfyUI portable installation
+# other_comfyui:
+#   base_path: /path/to/other/ComfyUI/
+#   checkpoints: models/checkpoints
+#   loras: models/loras
+#   vae: models/vae
+#   text_encoders: models/text_encoders
+#   diffusion_models: models/diffusion_models
+#   controlnet: models/controlnet
+#   upscale_models: models/upscale_models
+#   embeddings: models/embeddings
+#
+# Notes:
+# - This uses "external model sharing" (read-only sharing). Newly downloaded
+#   models will land in the current portable's ComfyUI/models/ directory.
+# - To write new models into a shared directory instead, use a directory-level
+#   symlink approach rather than this config file.

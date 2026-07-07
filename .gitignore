@@ -1,0 +1,29 @@
+# Build output
+build_output/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+*.egg
+.eggs/
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 7z
+*.7z
+
+# venv (local testing)
+venv/
+.venv/
