@@ -1,6 +1,16 @@
 # ComfyUI Linux Portable (NVIDIA GPU)
 
 [![Build & Release](https://github.com/NyaaCaster/ComfyUI_linux_portable_nvidia/actions/workflows/build-release.yml/badge.svg)](https://github.com/NyaaCaster/ComfyUI_linux_portable_nvidia/actions/workflows/build-release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/NyaaCaster/ComfyUI_linux_portable_nvidia)](https://github.com/NyaaCaster/ComfyUI_linux_portable_nvidia/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/NyaaCaster/ComfyUI_linux_portable_nvidia/total)](https://github.com/NyaaCaster/ComfyUI_linux_portable_nvidia/releases)
+[![License](https://img.shields.io/github/license/NyaaCaster/ComfyUI_linux_portable_nvidia)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#system-requirements)
+[![CUDA](https://img.shields.io/badge/CUDA-13.0-76B900?logo=nvidia&logoColor=white)](#technical-stack)
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](#technical-stack)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.12.0%2Bcu130-EE4C2C?logo=pytorch&logoColor=white)](#technical-stack)
+[![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/build-release.yml)
+
+**English** | [简体中文](README_CN.md)
 
 One-click launch, fully relocatable, git-updatable ComfyUI Linux portable build. Designed for **NVIDIA GPU (CUDA 13.0+)** users. No system-level Python / pip / conda required.
 
