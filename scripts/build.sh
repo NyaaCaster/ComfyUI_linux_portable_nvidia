@@ -341,6 +341,29 @@ if [ "$DO_PACK" = true ]; then
         log_info "No hard links found (nothing to break)"
     fi
 
+    # ---- Diagnostics: symlinks and true tree size ----
+    # 7z 23.x on the runner FOLLOWS symlinks by default and packs the target's
+    # full content, while `du` (and 7z 16.x locally) does not — this can double
+    # the archive. Report the picture so the log is self-explanatory, then let
+    # pack.sh store symlinks as links (-snl) instead of following them.
+    log_info "Pre-pack diagnostics..."
+    SYMLINK_COUNT=$(find "$PORTABLE_ROOT" -type l 2>/dev/null | wc -l)
+    DU_NOFOLLOW=$(du -sb "$PORTABLE_ROOT" 2>/dev/null | cut -f1)
+    DU_FOLLOW=$(du -sbL "$PORTABLE_ROOT" 2>/dev/null | cut -f1)
+    echo "  symlink count:        $SYMLINK_COUNT"
+    echo "  du -sb  (no-follow):  $(( DU_NOFOLLOW / 1048576 )) MB"
+    echo "  du -sbL (follow):     $(( DU_FOLLOW / 1048576 )) MB"
+    echo "  follow/no-follow gap: $(( (DU_FOLLOW - DU_NOFOLLOW) / 1048576 )) MB"
+    if [ "$SYMLINK_COUNT" -gt 0 ]; then
+        echo "  --- symlinks pointing at large targets (top 20 by target size) ---"
+        find "$PORTABLE_ROOT" -type l -exec sh -c \
+            'for l; do t=$(readlink -f "$l" 2>/dev/null); [ -f "$t" ] && printf "%s\t%s -> %s\n" "$(stat -c%s "$t" 2>/dev/null || echo 0)" "$l" "$(readlink "$l")"; done' \
+            sh {} + 2>/dev/null | sort -rn | head -20 | \
+            awk -F'\t' '{printf "    %6.1f MB  %s\n", $1/1048576, $2}' || true
+        echo "  --- per-top-level-dir du -sh ---"
+        du -sh "$PORTABLE_ROOT"/*/ 2>/dev/null || true
+    fi
+
     bash "$SCRIPT_DIR/pack.sh" "$PORTABLE_ROOT" "$OUTPUT_NAME" "$OUTPUT_DIR"
 else
     stage_header 10 "Skipping pack (use --pack to enable)"

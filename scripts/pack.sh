@@ -69,7 +69,12 @@ echo "  Compressing (estimated 5–15 minutes)..."
 START_TIME=$(date +%s)
 
 cd "$PORTABLE_PARENT"
-7z a -t7z -m0=lzma2 -mx=9 -mfb=128 -md=768m -ms=on -mf=BCJ2 \
+# -snl: store symbolic links as links instead of following them. 7z >= 21
+# follows symlinks by default and would pack each target's full content,
+# doubling the archive when the venv contains .so version symlinks
+# (libX.so -> libX.so.N) and interpreter lib links. -snl keeps one physical
+# copy plus a tiny link entry, and 7z recreates the links on extraction.
+7z a -t7z -m0=lzma2 -mx=9 -mfb=128 -md=768m -ms=on -mf=BCJ2 -snl \
     "$ARCHIVE_PATH" "$PORTABLE_BASENAME"
 
 END_TIME=$(date +%s)
